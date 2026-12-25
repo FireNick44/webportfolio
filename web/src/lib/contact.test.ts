@@ -7,6 +7,7 @@ import {
   greetingName,
   isEmail,
   isJsonRequest,
+  mailboxKey,
 } from "./contact";
 
 describe("isEmail", () => {
@@ -21,6 +22,10 @@ describe("isEmail", () => {
     ["a display name", "https://evil.example/<ada@example.com>"],
     ["a line break", "ada@example.com\r\nBcc:x@example.com"],
     ["a control character", "ada\u0000@example.com"],
+    ["an invisible character", "ada\u200b@example.com"],
+    ["a character that reverses the reading direction", "ada\u202e@example.com"],
+    ["a dot at the end", "ada@example.com."],
+    ["an empty part in the domain", "ada@example..com"],
     ["an endless address", `ada@${"a.".repeat(200_000)}`],
   ])("refuses %s", (_label, value) => expect(isEmail(value)).toBe(false));
 });
@@ -47,14 +52,31 @@ describe("greetingName", () => {
     ["Jean-Luc Picard", "Jean-Luc"],
     ["Siân O’Brien", "Siân"],
     ["李小龍", "李小龍"],
+    ["D’Angelo", "D’Angelo"],
+    ["Zoe\u0308", "Zoe\u0308"],
   ])("greets %s as %s", (name, expected) => {
     expect(greetingName(name)).toBe(expected);
   });
 
-  it.each(["https://evil.example/pay", "evil.example", "+41790000000", "<b>Ada</b>", "x".repeat(41), ""])(
+  it.each(["https://evil.example/pay", "evil.example", "+41790000000", "<b>Ada</b>", "x".repeat(25), "Your-parcel-is-held", "Pay'now'please", "Ada-", ""])(
     "greets %j without a name",
     (name) => expect(greetingName(name)).toBe(""),
   );
+});
+
+describe("mailboxKey", () => {
+  it.each(["Victim@Example.com", "victim+x@example.com"])("counts %s as the same mailbox", (value) =>
+    expect(mailboxKey(value)).toBe("victim@example.com"),
+  );
+
+  it.each(["v.i.c.tim@gmail.com", "victim+x@googlemail.com", "Vic.Tim@Gmail.com"])(
+    "knows that Gmail delivers %s to one person",
+    (value) => expect(mailboxKey(value)).toBe("victim@gmail.com"),
+  );
+
+  it("keeps dots apart where they mean different people", () => {
+    expect(mailboxKey("a.b@example.com")).not.toBe(mailboxKey("ab@example.com"));
+  });
 });
 
 describe("isJsonRequest", () => {
@@ -110,6 +132,16 @@ describe("createRateLimiter", () => {
     expect(limiter.isOver("b", t0)).toBe(false);
     expect(limiter.isOver("a", t0 + 999)).toBe(true);
     expect(limiter.isOver("a", t0 + 1000)).toBe(false);
+  });
+
+  it("forgets every address whose window is over, not only one that writes again", () => {
+    const limiter = createRateLimiter({ max: 2, windowMs: 1000 });
+    for (let i = 0; i < 10; i++) limiter.isOver(`k${i}`, t0);
+    limiter.isOver("later", t0 + 500);
+    limiter.isOver("new", t0 + 1000);
+    expect(limiter.size).toBe(2);
+    expect(limiter.isOver("later", t0 + 1001)).toBe(false);
+    expect(limiter.isOver("later", t0 + 1002)).toBe(true);
   });
 
   it("never holds more keys than allowed", () => {

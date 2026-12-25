@@ -8,13 +8,23 @@ export const MAX_MESSAGE = 2000;
 
 // Brackets, quotes and separators are refused on purpose: mail APIs also accept
 // `Some text <a@b.c>`, which would put text of the sender's choice into the
-// To line of our auto-reply.
+// To line of our auto-reply. Invisible characters (Cf) are refused as well.
 const EMAIL_RE =
-  /^[^@\s\p{Cc}<>()[\]\\,;:"]+@[^@\s\p{Cc}<>()[\]\\,;:"]+\.[^@\s\p{Cc}<>()[\]\\,;:"]+$/u;
+  /^[^@\s\p{Cc}\p{Cf}<>()[\]\\,;:"]+@(?:[^@.\s\p{Cc}\p{Cf}<>()[\]\\,;:"]+\.)+[^@.\s\p{Cc}\p{Cf}<>()[\]\\,;:"]+$/u;
 
 export function isEmail(value: string): boolean {
-  // Length first: the pattern backtracks, so it must never see a huge string.
+  // Length first, so the pattern never sees a huge string.
   return value.length <= MAX_EMAIL && EMAIL_RE.test(value);
+}
+
+/** One key per mailbox, however the address is spelled: `Ada+x@…` lands where
+ *  `ada@…` does, and Gmail also ignores dots. For counting only, never to send. */
+export function mailboxKey(email: string): string {
+  const [local, domain] = email.toLowerCase().split("@");
+  const base = local.replace(/\+.*$/, "");
+  return domain === "gmail.com" || domain === "googlemail.com"
+    ? `${base.replaceAll(".", "")}@gmail.com`
+    : `${base}@${domain}`;
 }
 
 /** One safe line: control characters, line breaks and text-direction overrides
@@ -31,11 +41,14 @@ export function cleanLine(value: string): string {
  *
  * The auto-reply goes to whatever address was typed, from our own sender, so a
  * free-text name would let strangers send their text to other people. Only one
- * word made of letters gets through: no links, numbers or sentences.
+ * short word made of letters gets through, with at most one hyphen or apostrophe
+ * (Jean-Luc, D'Angelo): no links, numbers, or sentences like `Your-parcel-is-held`.
  */
 export function greetingName(name: string): string {
   const first = name.trim().split(/\s+/)[0] ?? "";
-  return /^\p{L}[\p{L}\p{M}'’-]{0,39}$/u.test(first) ? first : "";
+  return first.length <= 24 && /^\p{L}[\p{L}\p{M}]*(?:['’-]\p{L}[\p{L}\p{M}]*)?$/u.test(first)
+    ? first
+    : "";
 }
 
 /**
@@ -104,7 +117,12 @@ export function createRateLimiter({
         entry.count += 1;
         return entry.count > max;
       }
-      // Re-insert so the map stays ordered by age; drop the oldest when full.
+      // The map is ordered by age, so everything that ran out is at the front.
+      // Drop all of it, not just `key`: these are visitors' IP and mail addresses.
+      for (const [old, { reset }] of hits) {
+        if (now < reset) break;
+        hits.delete(old);
+      }
       hits.delete(key);
       if (hits.size >= maxKeys) hits.delete(hits.keys().next().value!);
       hits.set(key, { count: 1, reset: now + windowMs });

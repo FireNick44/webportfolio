@@ -10,6 +10,7 @@ import {
   greetingName,
   isEmail,
   isJsonRequest,
+  mailboxKey,
 } from "@/lib/contact";
 import { ContactAutoReplyEmail } from "@/lib/email/ContactAutoReplyEmail";
 import { ContactEmail } from "@/lib/email/ContactEmail";
@@ -87,8 +88,7 @@ export async function POST(req: NextRequest) {
       console.error("Resend error:", error);
       return fail("send_failed", 502);
     }
-    // One mailbox, however it is spelled: `Ada+x@…` lands where `ada@…` does.
-    if (perMailbox.isOver(email.toLowerCase().replace(/\+[^@]*/, ""))) {
+    if (perMailbox.isOver(mailboxKey(email))) {
       return NextResponse.json({ ok: true });
     }
     // Fire-and-forget auto-reply to the submitter. Don't block the response on
