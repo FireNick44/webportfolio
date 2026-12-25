@@ -54,6 +54,7 @@
     "sending": "Wird gesendet…",
     "success": "Angekommen. Ich melde mich bald.",
     "error": "Hat nicht geklappt. Probier es gleich nochmal, oder schreib mir direkt an support@sleepingdeveloper.com.",
+    "limited": "Das waren viele Nachrichten in kurzer Zeit. Probier es in einer Stunde nochmal, oder schreib mir direkt an support@sleepingdeveloper.com.",
     "invalid": "Bitte Name, eine gültige E-Mail und eine Nachricht ausfüllen."
   },
   "footer": {

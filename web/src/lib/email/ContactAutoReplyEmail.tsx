@@ -23,7 +23,7 @@ const COPY: Record<
 > = {
   en: {
     eyebrow: "Auto-reply",
-    heading: (name) => `Hey ${name},`,
+    heading: (name) => (name ? `Hey ${name},` : "Hey,"),
     intro: "Thanks for writing. Your message landed safely.",
     body: "I'll read it properly and get back to you within a couple of days. If it's urgent, just reply to this email.",
     footnote: "Automated confirmation. No action needed.",
@@ -31,7 +31,7 @@ const COPY: Record<
   },
   de: {
     eyebrow: "Auto-Antwort",
-    heading: (name) => `Hey ${name},`,
+    heading: (name) => (name ? `Hey ${name},` : "Hey,"),
     intro: "Danke für deine Nachricht. Sie ist angekommen.",
     body: "Ich schaue sie mir in Ruhe an und melde mich in den nächsten Tagen. Falls es dringend ist, antworte einfach auf diese E-Mail.",
     footnote: "Automatische Bestätigung. Keine Aktion nötig.",
@@ -43,6 +43,7 @@ export function ContactAutoReplyEmail({
   name,
   lang = "en",
 }: {
+  /** Already filtered by `greetingName`; "" greets without a name. */
   name: string;
   lang?: Lang;
 }) {

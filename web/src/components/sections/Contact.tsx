@@ -6,10 +6,10 @@ import { useState } from "react";
 
 import { Reveal } from "@/components/ui/Reveal";
 import type { Dictionary } from "@/i18n/types";
+import { MAX_EMAIL, MAX_MESSAGE, MAX_NAME, isEmail } from "@/lib/contact";
 import { cn } from "@/lib/utils";
 
-type Status = "idle" | "sending" | "success" | "error";
-const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+type Status = "idle" | "sending" | "success" | "error" | "limited";
 
 export default function Contact({
   dict,
@@ -34,7 +34,7 @@ export default function Contact({
       lang,
     };
 
-    if (!data.name || !data.message || !EMAIL_RE.test(data.email)) {
+    if (!data.name || !data.message || !isEmail(data.email)) {
       setStatus("error");
       return;
     }
@@ -51,12 +51,14 @@ export default function Contact({
         setStatus("success");
         form.reset();
       } else {
-        setStatus("error");
+        setStatus(res.status === 429 ? "limited" : "error");
       }
     } catch {
       setStatus("error");
     }
   }
+
+  const failed = status === "error" || status === "limited";
 
   const fieldCls =
     "w-full border border-border bg-transparent px-4 py-3 text-foreground placeholder:text-muted-foreground/60 transition-colors focus:border-foreground focus:outline-none";
@@ -100,7 +102,7 @@ export default function Contact({
                   name="name"
                   type="text"
                   required
-                  maxLength={100}
+                  maxLength={MAX_NAME}
                   placeholder={c.namePlaceholder}
                   className={fieldCls}
                 />
@@ -111,7 +113,7 @@ export default function Contact({
                   name="email"
                   type="email"
                   required
-                  maxLength={254}
+                  maxLength={MAX_EMAIL}
                   placeholder={c.emailPlaceholder}
                   className={fieldCls}
                 />
@@ -124,7 +126,7 @@ export default function Contact({
                 name="message"
                 required
                 rows={5}
-                maxLength={2000}
+                maxLength={MAX_MESSAGE}
                 placeholder={c.messagePlaceholder}
                 className={cn(fieldCls, "resize-none")}
               />
@@ -144,11 +146,11 @@ export default function Contact({
               </motion.button>
 
               <AnimatePresence mode="wait" initial={false}>
-                {(status === "success" || status === "error") && (
+                {(status === "success" || failed) && (
                   <motion.p
                     key={status}
                     aria-live="polite"
-                    role={status === "error" ? "alert" : undefined}
+                    role={failed ? "alert" : undefined}
                     initial={{ opacity: 0, x: -8 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: 8 }}
@@ -156,7 +158,7 @@ export default function Contact({
                     className={cn(
                       "inline-flex max-w-prose items-start gap-2 text-sm leading-snug",
                       status === "success" && "text-accent",
-                      status === "error" && "text-destructive",
+                      failed && "text-destructive",
                     )}
                   >
                     {status === "success" ? (
@@ -164,7 +166,13 @@ export default function Contact({
                     ) : (
                       <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
                     )}
-                    <span>{status === "success" ? c.success : c.error}</span>
+                    <span>
+                      {status === "success"
+                        ? c.success
+                        : status === "limited"
+                          ? c.limited
+                          : c.error}
+                    </span>
                   </motion.p>
                 )}
               </AnimatePresence>

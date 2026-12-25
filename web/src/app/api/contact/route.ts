@@ -1,60 +1,76 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 
+import {
+  MAX_MESSAGE,
+  MAX_NAME,
+  cleanLine,
+  clientKey,
+  createRateLimiter,
+  greetingName,
+  isEmail,
+  isJsonRequest,
+  mailboxKey,
+} from "@/lib/contact";
 import { ContactAutoReplyEmail } from "@/lib/email/ContactAutoReplyEmail";
 import { ContactEmail } from "@/lib/email/ContactEmail";
 
-const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const HOUR_MS = 60 * 60 * 1000;
 
-// Size limits (mirrored as maxLength on the form fields in Contact.tsx):
-// unbounded input would let anyone stuff megabytes into the email body, and
-// `name` is interpolated into the subject line.
-const MAX_NAME = 100;
-const MAX_EMAIL = 254; // RFC 5321 upper bound
-const MAX_MESSAGE = 2000;
+// Only complete, valid messages count, so typos never lock a visitor out.
+const perSender = createRateLimiter({ max: 5, windowMs: HOUR_MS });
+// Shared by everyone the host could not identify. Netlify always can, so this
+// is a wider safety net rather than a cap that could close the form for all.
+const unidentified = createRateLimiter({ max: 20, windowMs: HOUR_MS });
+// Confirmations per mailbox: keeps someone with many IP addresses from flooding
+// a third person through us. The message itself is still delivered.
+const perMailbox = createRateLimiter({ max: 2, windowMs: HOUR_MS });
+
+function fail(error: string, status: number, headers?: HeadersInit) {
+  return NextResponse.json({ ok: false, error }, { status, headers });
+}
+
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
 export async function POST(req: NextRequest) {
-  let payload: {
-    name?: string;
-    email?: string;
-    message?: string;
-    company?: string;
-    lang?: string;
-  };
+  if (!isJsonRequest(req.headers)) return fail("bad_request", 415);
+
+  let payload: Record<string, unknown> | null;
   try {
     payload = await req.json();
   } catch {
-    return NextResponse.json({ ok: false, error: "bad_request" }, { status: 400 });
+    return fail("bad_request", 400);
   }
-
-  const name = payload.name?.trim();
-  const email = payload.email?.trim();
-  const message = payload.message?.trim();
-  const lang: "en" | "de" = payload.lang === "de" ? "de" : "en";
+  if (!payload || typeof payload !== "object") return fail("bad_request", 400);
 
   // Honeypot — bots fill hidden fields. Pretend success, send nothing.
   if (payload.company) return NextResponse.json({ ok: true });
 
+  const name = cleanLine(text(payload.name));
+  const email = text(payload.email);
+  const message = text(payload.message);
+  const lang: "en" | "de" = payload.lang === "de" ? "de" : "en";
+
   if (
     !name ||
-    !email ||
     !message ||
-    !EMAIL_RE.test(email) ||
+    !isEmail(email) ||
     name.length > MAX_NAME ||
-    email.length > MAX_EMAIL ||
     message.length > MAX_MESSAGE
   ) {
-    return NextResponse.json({ ok: false, error: "invalid" }, { status: 400 });
+    return fail("invalid", 400);
   }
 
   const apiKey = process.env.RESEND_API_KEY;
   const to = process.env.RESEND_TO;
   if (!apiKey || !to) {
     console.error("Contact form: RESEND_API_KEY / RESEND_TO not configured.");
-    return NextResponse.json(
-      { ok: false, error: "not_configured" },
-      { status: 503 },
-    );
+    return fail("not_configured", 503);
+  }
+
+  const sender = clientKey(req.headers);
+  if (sender ? perSender.isOver(sender) : unidentified.isOver("")) {
+    return fail("rate_limited", 429, { "Retry-After": String(HOUR_MS / 1000) });
   }
 
   try {
@@ -70,7 +86,10 @@ export async function POST(req: NextRequest) {
     });
     if (error) {
       console.error("Resend error:", error);
-      return NextResponse.json({ ok: false, error: "send_failed" }, { status: 502 });
+      return fail("send_failed", 502);
+    }
+    if (perMailbox.isOver(mailboxKey(email))) {
+      return NextResponse.json({ ok: true });
     }
     // Fire-and-forget auto-reply to the submitter. Don't block the response on
     // it, don't surface its failure to the user — the primary send already
@@ -85,7 +104,7 @@ export async function POST(req: NextRequest) {
           lang === "de"
             ? "Danke — ich habe deine Nachricht erhalten"
             : "Thanks — I got your message",
-        react: ContactAutoReplyEmail({ name, lang }),
+        react: ContactAutoReplyEmail({ name: greetingName(name), lang }),
       })
       .then(({ error: replyErr }) => {
         if (replyErr) console.error("Auto-reply send error:", replyErr);
@@ -94,6 +113,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   } catch (e) {
     console.error("Contact form send failed:", e);
-    return NextResponse.json({ ok: false, error: "send_failed" }, { status: 502 });
+    return fail("send_failed", 502);
   }
 }

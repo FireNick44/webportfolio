@@ -37,6 +37,11 @@ const SECURITY_HEADERS = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
   },
+  // Always HTTPS, for one year. No includeSubDomains/preload: those would decide
+  // for every other a36.dev host too. Left out wherever the site runs on HTTP.
+  ...(isDev || isLanPreview
+    ? []
+    : [{ key: "Strict-Transport-Security", value: "max-age=31536000" }]),
 ];
 
 const nextConfig: NextConfig = {
