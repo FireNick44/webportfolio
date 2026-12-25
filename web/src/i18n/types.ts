@@ -53,6 +53,7 @@ export interface Dictionary {
     sending: string;
     success: string;
     error: string;
+    limited: string;
     invalid: string;
   };
   footer: {

@@ -54,6 +54,7 @@
     "sending": "Sending…",
     "success": "Got it. Message is on its way, I'll write back soon.",
     "error": "Couldn't send that. Try again in a moment, or mail me directly at support@sleepingdeveloper.com.",
+    "limited": "That's a lot of messages in a short time. Try again in an hour, or mail me directly at support@sleepingdeveloper.com.",
     "invalid": "Please fill in your name, a valid email and a message."
   },
   "footer": {
